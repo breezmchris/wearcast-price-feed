@@ -1,0 +1,36 @@
+name: Refresh WEARCAST price feed
+on:
+  schedule:
+    - cron: '15 9 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: wearcast-price-feed
+  cancel-in-progress: false
+jobs:
+  update:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - name: Refresh prices from public product pages
+        run: |
+          mkdir -p public
+          python3 check.py
+          echo '<!doctype html><meta charset="utf-8"><title>WEARCAST</title><a href="https://wearcast.robust-chime-8562.chatgpt.site/">서우의 옷장</a>' > public/index.html
+          cat > public/_headers <<'EOF'
+          /prices.json
+            Access-Control-Allow-Origin: https://wearcast.robust-chime-8562.chatgpt.site
+            Cache-Control: public, max-age=300, must-revalidate
+            X-Content-Type-Options: nosniff
+          EOF
+      - name: Publish static data through Cloudflare Pages
+        run: |
+          git add -- public/prices.json public/index.html public/_headers
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update WEARCAST prices for $(TZ=Asia/Seoul date +%F)"
+          git push origin HEAD:main
