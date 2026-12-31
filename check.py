@@ -81,12 +81,44 @@ def collect(rows,old,now,fetch=get):
    out[key]=dict(price=prev.get('price',d['price']),state='unknown',checked=prev.get('checked',d['asof']),delta=0)
  return out
 
+# Verified seller prices in the original 2026-12-30 Yeouido product list.
+SEED={'yeouido-15119': 34900, 'yeouido-6013': 82000, 'yeouido-717567': 78500, 'yeouido-11723': 43000, 'yeouido-6372': 89000}
+
+def track(rows,old,result):
+ # One last valid quote per Korea calendar day. Keep the all-time minimum separately.
+ groups={}
+ for key,d in rows.items():
+  groups.setdefault((d['id'],d['watchColor']),[]).append(key)
+ for (pid,color),keys in groups.items():
+  quotes={}
+  if pid in SEED and any(k.startswith('2026-12-31/') for k in keys):
+   quotes['2026-12-30']=SEED[pid]
+  for k in keys:
+   prev=old.get(k,{})
+   if prev.get('seriesColor',color)!=color:continue
+   for date,price in prev.get('history',[]):quotes[date]=price
+   if prev.get('lowest'):
+    date,price=prev['lowest']
+    quotes[date]=min(price,quotes.get(date,price))
+   if prev.get('state') in ('in','partial'):quotes[prev['checked']]=prev['price']
+  for k in keys:
+   v=result[k]
+   if v['state'] in ('in','partial'):quotes[v['checked']]=v['price']
+  if not quotes:continue
+  points=sorted(quotes.items())
+  low=min(points,key=lambda p:p[1])
+  for k in keys:
+   prev=old.get(k,{})
+   first=min([points[0][0]]+[old[j]['since'] for j in keys if old.get(j,{}).get('seriesColor')==color and 'since' in old[j]])
+   result[k].update(seriesColor=color,since=first,lowest=list(low),history=[list(x) for x in points[-90:]])
+
 if __name__=='__main__':
  rows=catalog()
  old=json.loads(OUTPUT.read_text())['items'] if OUTPUT.exists() else {}
  now=shopping.stamp()
  result=collect(rows,old,now)
+ track(rows,old,result)
  failed=sum(v['state']=='unknown' for v in result.values())
  print(now,len(result),'items;',failed,'unknown')
  if failed==len(result):raise SystemExit('All retailers failed. Keeping previous feed.')
- OUTPUT.write_text(json.dumps(dict(version=1,updated=now,items=result),sort_keys=True,indent=2)+'\n')
+ OUTPUT.write_text(json.dumps(dict(version=1,updated=now,items=result),sort_keys=True,separators=(",",":"))+'\n')
