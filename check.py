@@ -112,12 +112,21 @@ def track(rows,old,result):
    first=min([points[0][0]]+[old[j]['since'] for j in keys if old.get(j,{}).get('seriesColor')==color and 'since' in old[j]])
    result[k].update(seriesColor=color,since=first,lowest=list(low),history=[list(x) for x in points[-90:]])
 
+def track_stock(old,result,now):
+ # An unknown response is not a change in availability.
+ for key,row in result.items():
+  prev=old.get(key,{})
+  sold_at=prev.get('soldAt')
+  if row['state']=='sold':sold_at=now
+  if sold_at:row['soldAt']=sold_at
+
 if __name__=='__main__':
  rows=catalog()
  old=json.loads(OUTPUT.read_text())['items'] if OUTPUT.exists() else {}
  now=shopping.stamp()
  result=collect(rows,old,now)
  track(rows,old,result)
+ track_stock(old,result,now)
  failed=sum(v['state']=='unknown' for v in result.values())
  print(now,len(result),'items;',failed,'unknown')
  if failed==len(result):raise SystemExit('All retailers failed. Keeping previous feed.')
